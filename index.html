@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>주간 플래너</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background-color: #f8f9fa; /* 밝은 회색 배경 */
+            color: #212529; /* 어두운 글자색 */
+        }
+        .planner-grid {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            gap: 1rem;
+        }
+        @media (max-width: 1024px) {
+            .planner-grid {
+                grid-template-columns: repeat(3, 1fr);
+            }
+        }
+        @media (max-width: 768px) {
+            .planner-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+        @media (max-width: 640px) {
+            .planner-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+        .day-card {
+            background-color: #ffffff; /* 흰색 카드 배경 */
+            border: 1px solid #dee2e6; /* 연한 회색 테두리 */
+            border-radius: 0.75rem;
+            padding: 1rem;
+            display: flex;
+            flex-direction: column;
+            min-height: 250px;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+        }
+        .task-list {
+            flex-grow: 1;
+        }
+        .task-item.completed span {
+            text-decoration: line-through;
+            color: #adb5bd; /* 완료된 항목 글자색 */
+        }
+        .task-input {
+            background-color: #f1f3f5; /* 입력창 배경 */
+            border: 1px solid #ced4da; /* 입력창 테두리 */
+            color: #495057; /* 입력창 글자색 */
+        }
+        .btn {
+            background-color: #e94560;
+            transition: background-color 0.3s;
+        }
+        .btn:hover {
+            background-color: #c63a50;
+        }
+        .btn-secondary {
+            background-color: #5372f0;
+        }
+        .btn-secondary:hover {
+            background-color: #415ac8;
+        }
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f3f5; /* 스크롤바 트랙 */
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #5372f0; /* 스크롤바 핸들 */
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #415ac8;
+        }
+    </style>
+</head>
+<body class="antialiased">
+
+    <div class="container mx-auto p-4 md:p-8 max-w-7xl">
+        <!-- 헤더 -->
+        <header class="text-center mb-8">
+            <h1 class="text-4xl md:text-5xl font-bold text-gray-800">주간 플래너</h1>
+            <p class="text-lg text-gray-600 mt-2">한 주를 계획하고, 기록하고, 되돌아보세요.</p>
+        </header>
+
+        <!-- 주간 네비게이션 -->
+        <div class="flex justify-between items-center mb-6 p-4 bg-white rounded-lg shadow-sm">
+            <button id="prev-week" class="btn text-white font-bold py-2 px-4 rounded-lg shadow-md">&lt; 이전 주</button>
+            <h2 id="week-display" class="text-xl md:text-2xl font-semibold text-center"></h2>
+            <button id="next-week" class="btn text-white font-bold py-2 px-4 rounded-lg shadow-md">다음 주 &gt;</button>
+        </div>
+
+        <!-- 주간 플래너 그리드 -->
+        <main id="planner-grid" class="planner-grid mb-8"></main>
+
+        <!-- 기록 보관소 -->
+        <section id="archive" class="bg-gray-50 border border-gray-200 p-6 rounded-lg">
+            <h3 class="text-2xl font-bold mb-4">지난 기록 보관소</h3>
+            <div class="flex flex-col sm:flex-row gap-4 mb-4">
+                <input type="text" id="search-archive" placeholder="기록 검색..." class="w-full p-2 rounded-md task-input focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <button id="archive-btn" class="btn-secondary text-white font-bold py-2 px-4 rounded-lg shadow-md whitespace-nowrap">완료된 일 보관</button>
+            </div>
+            <div id="archive-list" class="space-y-2 max-h-80 overflow-y-auto pr-2">
+                <!-- 보관된 기록이 여기에 표시됩니다. -->
+            </div>
+        </section>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // --- 상태 관리 ---
+            let currentDate = new Date();
+            let tasks = JSON.parse(localStorage.getItem('weeklyPlannerTasks')) || {};
+            let archive = JSON.parse(localStorage.getItem('weeklyPlannerArchive')) || [];
+
+            // --- DOM 요소 ---
+            const weekDisplay = document.getElementById('week-display');
+            const plannerGrid = document.getElementById('planner-grid');
+            const prevWeekBtn = document.getElementById('prev-week');
+            const nextWeekBtn = document.getElementById('next-week');
+            const archiveBtn = document.getElementById('archive-btn');
+            const searchInput = document.getElementById('search-archive');
+            const archiveList = document.getElementById('archive-list');
+            
+            // --- 날짜 포맷 함수 ---
+            const formatDate = (date) => {
+                return date.toISOString().split('T')[0];
+            };
+
+            // --- 데이터 저장 함수 ---
+            const saveTasks = () => {
+                localStorage.setItem('weeklyPlannerTasks', JSON.stringify(tasks));
+            };
+            const saveArchive = () => {
+                localStorage.setItem('weeklyPlannerArchive', JSON.stringify(archive));
+            };
+
+            // --- 렌더링 함수 ---
+            const renderWeek = () => {
+                plannerGrid.innerHTML = '';
+                const week = getWeekDays(currentDate);
+                
+                const startOfWeek = week[0];
+                const endOfWeek = week[6];
+                weekDisplay.textContent = `${startOfWeek.getFullYear()}년 ${startOfWeek.getMonth() + 1}월 ${startOfWeek.getDate()}일 - ${endOfWeek.getMonth() + 1}월 ${endOfWeek.getDate()}일`;
+
+                week.forEach(day => {
+                    const dateKey = formatDate(day);
+                    const dayCard = document.createElement('div');
+                    dayCard.className = 'day-card';
+                    
+                    const dayName = ['일', '월', '화', '수', '목', '금', '토'][day.getDay()];
+                    const isToday = formatDate(new Date()) === dateKey;
+
+                    dayCard.innerHTML = `
+                        <div class="flex justify-between items-center mb-3">
+                            <h4 class="font-bold text-lg ${isToday ? 'text-blue-600' : ''}">${day.getDate()}일 (${dayName})</h4>
+                        </div>
+                        <ul class="task-list space-y-2 mb-3">
+                            ${(tasks[dateKey] || []).map((task, index) => `
+                                <li class="task-item flex items-center justify-between p-2 rounded-md bg-gray-100 ${task.completed ? 'completed' : ''}" data-index="${index}">
+                                    <div class="flex items-center gap-2">
+                                       <input type="checkbox" ${task.completed ? 'checked' : ''} class="form-checkbox h-5 w-5 rounded text-blue-500 bg-gray-200 border-gray-300 focus:ring-blue-500">
+                                       <span class="flex-1">${task.text}</span>
+                                    </div>
+                                    <button class="delete-task text-gray-400 hover:text-red-500 text-xs">삭제</button>
+                                </li>
+                            `).join('')}
+                        </ul>
+                        <form class="add-task-form mt-auto">
+                            <input type="text" placeholder="+ 할 일 추가" class="w-full p-2 rounded-md task-input text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        </form>
+                    `;
+                    
+                    // --- 이벤트 리스너 (카드 내부) ---
+                    const form = dayCard.querySelector('.add-task-form');
+                    form.addEventListener('submit', (e) => {
+                        e.preventDefault();
+                        const input = form.querySelector('input');
+                        if (input.value.trim()) {
+                            if (!tasks[dateKey]) tasks[dateKey] = [];
+                            tasks[dateKey].push({ text: input.value.trim(), completed: false });
+                            saveTasks();
+                            renderWeek();
+                        }
+                    });
+
+                    dayCard.querySelectorAll('.task-item').forEach(item => {
+                        const index = item.dataset.index;
+                        item.querySelector('input[type="checkbox"]').addEventListener('change', (e) => {
+                            tasks[dateKey][index].completed = e.target.checked;
+                            saveTasks();
+                            item.classList.toggle('completed', e.target.checked);
+                        });
+                        item.querySelector('.delete-task').addEventListener('click', () => {
+                            tasks[dateKey].splice(index, 1);
+                            saveTasks();
+                            renderWeek();
+                        });
+                    });
+
+                    plannerGrid.appendChild(dayCard);
+                });
+            };
+
+            const renderArchive = (searchTerm = '') => {
+                archiveList.innerHTML = '';
+                const filteredArchive = archive
+                    .filter(item => item.text.toLowerCase().includes(searchTerm.toLowerCase()))
+                    .sort((a, b) => new Date(b.date) - new Date(a.date));
+
+                if (filteredArchive.length === 0) {
+                    archiveList.innerHTML = `<p class="text-gray-500 text-center">보관된 기록이 없습니다.</p>`;
+                    return;
+                }
+
+                filteredArchive.forEach(item => {
+                    const li = document.createElement('li');
+                    li.className = 'p-2 bg-white border border-gray-200 rounded-md flex justify-between items-center';
+                    li.innerHTML = `
+                        <span>${item.text}</span>
+                        <span class="text-sm text-gray-500">${item.date} 완료</span>
+                    `;
+                    archiveList.appendChild(li);
+                });
+            };
+
+            // --- 헬퍼 함수 ---
+            const getWeekDays = (date) => {
+                const start = new Date(date);
+                const dayOfWeek = start.getDay(); // 0 (Sun) - 6 (Sat)
+                start.setDate(start.getDate() - dayOfWeek); // 이번 주의 일요일로 설정
+                
+                const week = [];
+                for (let i = 0; i < 7; i++) {
+                    const weekDay = new Date(start);
+                    weekDay.setDate(start.getDate() + i);
+                    week.push(weekDay);
+                }
+                return week;
+            };
+
+            // --- 이벤트 리스너 (전역) ---
+            prevWeekBtn.addEventListener('click', () => {
+                currentDate.setDate(currentDate.getDate() - 7);
+                renderWeek();
+            });
+
+            nextWeekBtn.addEventListener('click', () => {
+                currentDate.setDate(currentDate.getDate() + 7);
+                renderWeek();
+            });
+
+            archiveBtn.addEventListener('click', () => {
+                const week = getWeekDays(currentDate);
+                let archivedCount = 0;
+                week.forEach(day => {
+                    const dateKey = formatDate(day);
+                    if (tasks[dateKey]) {
+                        const remainingTasks = [];
+                        tasks[dateKey].forEach(task => {
+                            if (task.completed) {
+                                archive.push({ text: task.text, date: dateKey });
+                                archivedCount++;
+                            } else {
+                                remainingTasks.push(task);
+                            }
+                        });
+                        tasks[dateKey] = remainingTasks;
+                    }
+                });
+
+                if (archivedCount > 0) {
+                    saveTasks();
+                    saveArchive();
+                    renderWeek();
+                    renderArchive();
+                    alert(`${archivedCount}개의 완료된 일이 보관되었습니다.`);
+                } else {
+                    alert('보관할 완료된 일이 없습니다.');
+                }
+            });
+
+            searchInput.addEventListener('input', (e) => {
+                renderArchive(e.target.value);
+            });
+
+            // --- 초기화 ---
+            renderWeek();
+            renderArchive();
+        });
+    </script>
+</body>
+</html>
